@@ -6,6 +6,8 @@ environment variables already set in the shell). Copy .env.example to .env and
 fill in your values — never commit .env to version control.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import time

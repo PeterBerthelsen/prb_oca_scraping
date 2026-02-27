@@ -14,6 +14,8 @@ Message sequence:
        - Full life text (split into chunks if needed)
 """
 
+from __future__ import annotations
+
 import re
 import sys
 import time
@@ -66,6 +68,27 @@ def scrape_saints_index(dt: datetime) -> list[dict]:
         seen.add(href)
 
         name = a.get_text(strip=True)
+
+        # OCA listing pages often use generic link text like "Read the Life"
+        # — look for a nearby heading instead
+        if not name or name.lower().startswith("read"):
+            for node in [a.parent, getattr(a.parent, "parent", None)]:
+                if not node:
+                    continue
+                h = node.find(["h2", "h3", "h4", "h5", "strong"])
+                if h:
+                    candidate = h.get_text(strip=True)
+                    if candidate and not candidate.lower().startswith("read"):
+                        name = candidate
+                        break
+
+        # Last resort: derive a readable name from the URL slug
+        # e.g. /saints/lives/2026/02/27/103172-saint-raphael-of-brooklyn
+        if not name or name.lower().startswith("read"):
+            slug = href.rstrip("/").split("/")[-1]
+            slug = re.sub(r"^\d+-", "", slug)   # strip leading numeric ID
+            name = slug.replace("-", " ").title()
+
         if not name:
             continue
 

@@ -15,6 +15,8 @@ Message sequence:
        - Full life text (split as needed)
 """
 
+from __future__ import annotations
+
 import re
 import sys
 import time
@@ -168,7 +170,28 @@ def scrape_saints_index(dt: datetime) -> list[dict]:
         if href in seen:
             continue
         seen.add(href)
+
         name = a.get_text(strip=True)
+
+        # OCA listing pages often use generic link text like "Read the Life"
+        # — look for a nearby heading instead
+        if not name or name.lower().startswith("read"):
+            for node in [a.parent, getattr(a.parent, "parent", None)]:
+                if not node:
+                    continue
+                h = node.find(["h2", "h3", "h4", "h5", "strong"])
+                if h:
+                    candidate = h.get_text(strip=True)
+                    if candidate and not candidate.lower().startswith("read"):
+                        name = candidate
+                        break
+
+        # Last resort: derive a readable name from the URL slug
+        if not name or name.lower().startswith("read"):
+            slug = href.rstrip("/").split("/")[-1]
+            slug = re.sub(r"^\d+-", "", slug)
+            name = slug.replace("-", " ").title()
+
         if name:
             saints.append({"name": name, "url": f"{OCA_BASE}{href}"})
 
