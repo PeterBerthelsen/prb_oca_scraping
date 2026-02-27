@@ -1,0 +1,5 @@
+# pip install -r requirements.txt
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+python-dotenv>=1.0.0
+anthropic>=0.21.0   # optional — only needed for morning_digest.py experimental section
