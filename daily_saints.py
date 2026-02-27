@@ -18,11 +18,15 @@ from __future__ import annotations
 
 import re
 import sys
+import os
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from bs4 import BeautifulSoup
+# Pyto / Apple Shortcuts: ensure config.py is findable regardless of cwd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from bs4 import BeautifulSoup, NavigableString
 
 from config import OCA_BASE, SAINTS_CHANNEL, fetch, tg_send, tg_photo
 
@@ -59,13 +63,25 @@ def scrape_saints_index(dt: datetime) -> list[dict]:
     link_re = re.compile(rf"^/saints/lives/{re.escape(date_path)}/[^/\"'\s]+$")
 
     saints: list[dict] = []
-    seen: set[str]     = set()
+    seen_urls: set[str] = set()
+    seen_ids:  set[str] = set()
 
     for a in soup.find_all("a", href=link_re):
-        href = a["href"]
-        if href in seen:
+        href = a["href"].rstrip("/")  # normalise trailing slash
+
+        # Deduplicate by exact URL
+        if href in seen_urls:
             continue
-        seen.add(href)
+        seen_urls.add(href)
+
+        # Deduplicate by numeric saint ID (catches URL variants of the same saint)
+        slug     = href.split("/")[-1]
+        id_match = re.match(r"^(\d+)", slug)
+        if id_match:
+            saint_id = id_match.group(1)
+            if saint_id in seen_ids:
+                continue
+            seen_ids.add(saint_id)
 
         name = a.get_text(strip=True)
 
@@ -148,11 +164,18 @@ def scrape_saint_page(url: str) -> dict:
 
     life_text = ""
     if content:
-        paragraphs = [
-            p.get_text(" ", strip=True)
-            for p in content.find_all("p")
-            if len(p.get_text(strip=True)) > 30
-        ]
+        # Use only the direct text of each <p> (NavigableString children), not
+        # the cumulative get_text() which includes all nested <p> content.
+        # OCA saint pages use deeply nested <p> tags, so get_text() would return
+        # the same text repeated for every level of nesting.
+        paragraphs = []
+        for p in content.find_all("p"):
+            direct = " ".join(
+                s.strip() for s in p.children
+                if isinstance(s, NavigableString) and s.strip()
+            )
+            if len(direct) > 30:
+                paragraphs.append(direct)
         life_text = "\n\n".join(paragraphs) if paragraphs else content.get_text("\n", strip=True)
     else:
         life_text = soup.get_text("\n", strip=True)
@@ -213,7 +236,7 @@ def run() -> None:
             tg_send(SAINTS_CHANNEL, name)
 
         tg_send(SAINTS_CHANNEL, life_text)
-        time.sleep(0.5)
+        time.sleep(1.5)
 
     print("[daily_saints] Done.")
 

@@ -14,8 +14,12 @@ Two messages:
 
 import re
 import sys
+import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+# Pyto / Apple Shortcuts: ensure config.py is findable regardless of cwd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bs4 import BeautifulSoup
 

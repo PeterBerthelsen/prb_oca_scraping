@@ -19,11 +19,15 @@ from __future__ import annotations
 
 import re
 import sys
+import os
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from bs4 import BeautifulSoup
+# Pyto / Apple Shortcuts: ensure config.py is findable regardless of cwd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from bs4 import BeautifulSoup, NavigableString
 
 from config import (
     OCA_BASE,
@@ -142,11 +146,14 @@ def scrape_reading_text(url: str) -> str:
     if not content:
         return soup.get_text("\n", strip=True)
 
-    paragraphs = [
-        p.get_text(" ", strip=True)
-        for p in content.find_all("p")
-        if len(p.get_text(strip=True)) > 30
-    ]
+    paragraphs = []
+    for p in content.find_all("p"):
+        direct = " ".join(
+            s.strip() for s in p.children
+            if isinstance(s, NavigableString) and s.strip()
+        )
+        if len(direct) > 30:
+            paragraphs.append(direct)
     return "\n\n".join(paragraphs) if paragraphs else content.get_text("\n", strip=True)
 
 
@@ -163,13 +170,23 @@ def scrape_saints_index(dt: datetime) -> list[dict]:
     link_re   = re.compile(rf"^/saints/lives/{re.escape(date_path)}/[^/\"'\s]+$")
 
     saints: list[dict] = []
-    seen: set[str]     = set()
+    seen_urls: set[str] = set()
+    seen_ids:  set[str] = set()
 
     for a in soup.find_all("a", href=link_re):
-        href = a["href"]
-        if href in seen:
+        href = a["href"].rstrip("/")
+
+        if href in seen_urls:
             continue
-        seen.add(href)
+        seen_urls.add(href)
+
+        slug     = href.split("/")[-1]
+        id_match = re.match(r"^(\d+)", slug)
+        if id_match:
+            saint_id = id_match.group(1)
+            if saint_id in seen_ids:
+                continue
+            seen_ids.add(saint_id)
 
         name = a.get_text(strip=True)
 
@@ -231,11 +248,14 @@ def scrape_saint_page(url: str) -> dict:
 
     life_text = ""
     if content:
-        paragraphs = [
-            p.get_text(" ", strip=True)
-            for p in content.find_all("p")
-            if len(p.get_text(strip=True)) > 30
-        ]
+        paragraphs = []
+        for p in content.find_all("p"):
+            direct = " ".join(
+                s.strip() for s in p.children
+                if isinstance(s, NavigableString) and s.strip()
+            )
+            if len(direct) > 30:
+                paragraphs.append(direct)
         life_text = "\n\n".join(paragraphs) if paragraphs else content.get_text("\n", strip=True)
 
     return {"name": name, "icon_url": icon_url, "life_text": life_text.strip()}
@@ -299,7 +319,10 @@ def run() -> None:
 
     # ── Messages: Saints ─────────────────────────────────────────────────────
     if saints:
-        dc_send(DISCORD_DIGEST_WEBHOOK, "## Today's Commemorations")
+        commemoration_lines = ["## Today's Commemorations"]
+        for s in saints:
+            commemoration_lines.append(f"— [{s['name']}]({s['url']})")
+        dc_send(DISCORD_DIGEST_WEBHOOK, "\n".join(commemoration_lines))
         time.sleep(0.5)
 
     for s in saints:
